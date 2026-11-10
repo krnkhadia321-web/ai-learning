@@ -341,7 +341,7 @@ case is unseparable by any threshold. Compute it; don't make the reader spot it.
 
 ---
 
-## ⭐ What building this suite taught — seven real bugs
+## ⭐ What building this suite taught — eight real bugs
 
 Every one of these was found by the suite misbehaving, and each is a general lesson.
 
@@ -380,9 +380,12 @@ Run 1 died at case 13: `429 ... tokens per minute: Limit 8000`. A human clicking
 sends one request every few seconds; a suite sends 17 back to back, each with five
 passages plus a judge call.
 
-Fixed with project 01's tools: retry on 429 honouring the provider's stated delay, full
-jitter, plus a pace between cases. **The limit is on tokens, not requests** — fewer,
-fatter calls don't help.
+Fixed with project 01's tools: retry on 429 honouring the provider's stated delay,
+jittered backoff for the errors that don't state one, plus a pace between cases. **The
+limit is on tokens, not requests** — fewer, fatter calls don't help.
+
+(The first version of that fallback used *full* jitter, which turned out to be the wrong
+jitter for this situation — see bug 8.)
 
 ### 4. Reporting that invites a false conclusion
 
@@ -477,6 +480,62 @@ Assertion failed: !(handle->flags & UV_HANDLE_CLOSING), src\win\async.c
 
 `process.exit()` terminates immediately, so the `finally` closing the Postgres pool never
 completed and Node crashed. **Set `process.exitCode` and let the process end naturally.**
+
+### 8. ⭐ The textbook backoff was the wrong backoff
+
+Found during A7, by reading a line in the output that looked unremarkable:
+
+```
+⏳ rate limited on multihop-monkey-software, waiting 6543ms (attempt 1/5)
+⏳ rate limited on multihop-monkey-software, waiting  150ms (attempt 2/5)   ← ???
+⏳ rate limited on multihop-monkey-software, waiting 3572ms (attempt 3/5)
+```
+
+6543 and 3572 come from the provider (`ceil(seconds × 1000) + 250`, so *"try again in
+6.293s"*). **150ms cannot** — that branch has an arithmetic floor of 250. So attempt 2's
+429 **carried no retry time at all**, and the code fell through to its fallback:
+
+```js
+Math.random() * Math.min(1000 * 2 ** (attempt - 1), 30_000)   // full jitter
+```
+
+`random() × 2000` drew 150. We redialled a seventh of a second after being told the
+window was empty, were refused instantly, and **burned one of five attempts on a retry
+that could not have succeeded.**
+
+#### Why full jitter was the wrong choice
+
+Full jitter is the standard recommendation, and it's correct for the problem it solves:
+**many clients retrying at once.** Without randomness they all resynchronise and
+stampede the instant the window opens, so you want the draw spread as wide as possible —
+including near zero.
+
+This is a different problem. **One client, waiting on a fixed window.** There is nobody
+to decorrelate from, and a draw near zero is not "aggressive", it's *arithmetically
+certain to fail*. Equal jitter keeps half the backoff fixed:
+
+```js
+const base = Math.min(1000 * 2 ** (attempt - 1), 30_000);
+base / 2 + Math.random() * (base / 2)          // lands in [base/2, base)
+```
+
+Same decorrelation, and the wait can never collapse.
+
+> **Two lessons, and the second is the bigger one.**
+>
+> **Attempts are a budget.** `MAX_ATTEMPTS` isn't a safety net, it's five chances. Spend
+> one on a guaranteed failure and you've moved the run closer to dying for a reason that
+> has nothing to do with the system under test — the precise failure `limiter.js` exists
+> to prevent, surviving on luck.
+>
+> **A correct algorithm applied to the wrong problem is still a bug.** Nothing was wrong
+> with the full-jitter formula. It was answering a question nobody had asked. That class
+> of mistake is invisible to code review, because the code looks like the textbook.
+
+It had also never fired in front of me: I'd tested the limiter against 429s that *did*
+carry a retry time, so the fallback path was dead code I believed worked. **Third time in
+two projects that a run of mine, read by someone else, surfaced something my own testing
+structurally could not.**
 
 ---
 

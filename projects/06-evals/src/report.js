@@ -23,8 +23,19 @@ export function renderReport(scores, summary) {
   line(`  ${summary.passed}/${summary.tracked} tracked cases passed` +
        (summary.knownFailures ? `   (+${summary.knownFailures} known failures, excluded)` : ''));
   line(`  cost $${(summary.costUsd + summary.judgeCostUsd).toFixed(6)}` +
-       `   (system $${summary.costUsd.toFixed(6)} + judge $${summary.judgeCostUsd.toFixed(6)})` +
-       `   ${(summary.latencyMs / 1000).toFixed(1)}s`);
+       `   (system $${summary.costUsd.toFixed(6)} + judge $${summary.judgeCostUsd.toFixed(6)})`);
+  // ⭐ Labelled, because this is NOT how long the run took.
+  //
+  // It's the sum of the system's own answer times. Pacing gaps and rate-limit waits
+  // happen outside the measured region, so an A7-style run reports ~13.5s here while
+  // taking a minute of wall clock. Printed bare next to the cost, it reads as run
+  // duration and gets quoted as one.
+  //
+  // Excluding our own waiting is deliberate, not an oversight: it's what makes the
+  // number comparable between runs. Include hold time and it swings with EVAL_PACE_MS
+  // and the provider's mood rather than with anything about the system.
+  line(`  ${(summary.latencyMs / 1000).toFixed(1)}s answering` +
+       `   ← system time only; excludes pacing and rate-limit waits`);
 
   // ── Behaviour: the confusion matrix ────────────────────────────────────────
   const b = summary.behaviour;

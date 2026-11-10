@@ -315,6 +315,12 @@ export function aggregate(scores) {
     excludingKnown: trackedOnly,
 
     costUsd: scores.reduce((n, s) => n + s.actual.costUsd, 0),
+
+    // ⚠️ NOT wall-clock run time. Each case's latency is timed inside answerQuestion,
+    // so pacing gaps and rate-limit waits — which live in limiter.js, outside it — are
+    // excluded. A throttled run reports ~13.5s here and takes a minute in practice.
+    // That's the useful number (it measures the system, not the harness), but the
+    // report has to say so or it gets read as run duration.
     latencyMs: scores.reduce((n, s) => n + s.actual.latencyMs, 0),
   };
 }

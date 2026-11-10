@@ -63,10 +63,30 @@ export async function withRetry(fn, { label = 'call', onRetry } = {}) {
       lastErr = err;
       if (!isRateLimit(err) || attempt === MAX_ATTEMPTS) throw err;
 
-      // Prefer what the provider told us; otherwise exponential with FULL JITTER.
-      // Jitter matters because without it every retrying client resynchronises and
-      // hits the limit together the moment the window opens.
-      const wait = retryAfterMs(err) ?? Math.random() * Math.min(1000 * 2 ** (attempt - 1), 30_000);
+      // Prefer what the provider told us. Not every 429 carries a retry time — Groq's
+      // error shapes aren't uniform — so there has to be a fallback.
+      //
+      // ⭐ The fallback is EQUAL jitter, not full jitter, and the difference bit us.
+      //
+      // Full jitter is `random() × base`, which is the textbook answer and the right one
+      // for the problem it solves: many clients retrying at once, where you want them
+      // decorrelated so they don't resynchronise and stampede the moment the window
+      // opens. But that draw can land anywhere above zero. In a real run it drew 150ms
+      // while we were waiting on a token window that needed seconds:
+      //
+      //   attempt 1 → 6543ms   (provider's number)
+      //   attempt 2 →  150ms   ← drawn at random; refused again instantly
+      //   attempt 3 → 3572ms   (provider's number)
+      //
+      // That attempt could not have succeeded, and attempts are a budget — MAX_ATTEMPTS
+      // of them. Spending one on a guaranteed-fail redial brings a run closer to dying
+      // for a reason that has nothing to do with the system under test, which is the
+      // exact failure this whole module exists to prevent.
+      //
+      // Equal jitter keeps half the backoff fixed and randomises the other half: still
+      // decorrelated, but the wait can never collapse to nothing.
+      const base = Math.min(1000 * 2 ** (attempt - 1), 30_000);
+      const wait = retryAfterMs(err) ?? base / 2 + Math.random() * (base / 2);
 
       onRetry?.(`rate limited on ${label}, waiting ${Math.round(wait)}ms (attempt ${attempt}/${MAX_ATTEMPTS})`);
       await sleep(wait);
