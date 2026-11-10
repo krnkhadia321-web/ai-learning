@@ -49,6 +49,15 @@ node --env-file=../../.env src/ingest.js            # ingests everything in docs
 
 ## A1. The full suite
 
+> **In plain English.** You run a phone hotline. You hire a quality team that places 18
+> scripted test calls — some asking things the handbook genuinely answers, some asking
+> things it deliberately doesn't. The team already knows the correct outcome for every
+> call before dialling. Then they grade: did the agent answer when it could, refuse when
+> it couldn't, and did it pull the right page out of the filing cabinet?
+>
+> A1 is simply *"run the whole inspection and read the scorecard."* Everything after it
+> is a test of the inspection rather than the hotline.
+
 ```bash
 npm run eval --workspace=06-evals -- --no-judge
 ```
@@ -76,6 +85,22 @@ regressions reliably.
 ---
 
 ## A2. ⭐⭐ The threshold sweep — the best output in the project
+
+> **In plain English.** The hotline has a house rule: *"if the page you found doesn't look
+> close enough to the caller's question, don't answer — say you don't know."* **Close
+> enough** is a dial with a number on it. A2 asks what that number should be.
+>
+> The cheap trick first: instead of running 18 calls twelve times to try twelve settings,
+> it runs them **once**, writes down how close each call's best page actually was, and
+> then works out all twelve settings on paper. One phone bill, the whole curve.
+>
+> The answer it finds is the interesting part: **there is no setting that works.** One
+> trick question scored *closer* than seven genuine questions did. Turn the dial strict
+> enough to block the trick and you block those seven real callers too. Loose enough to
+> serve them and the trick walks through.
+>
+> That kills a tempting idea — that you can tell a good question from a bad one by
+> closeness alone. You can't. Something else has to catch it.
 
 ```bash
 npm run eval:sweep --workspace=06-evals
@@ -117,6 +142,20 @@ Then note the curve shows **0% false accepts at every threshold**. The gate neve
 
 ## A3. The judge
 
+> **In plain English.** Our automatic grader works by searching the answer for required
+> text. It can confirm the number **28** appeared. It cannot tell you the *sentence around*
+> that number was honest — "28 days of leave" and "28 days of notice before dismissal"
+> both contain it.
+>
+> So for those calls we hire a **second, better-paid reviewer**: a different model that
+> reads the answer alongside the exact page it claimed to be quoting, and rules on one
+> question — *is every statement here actually on that page?*
+>
+> A3's real finding is the invoice. **The reviewer costs about as much as the entire
+> hotline it is reviewing** — it roughly doubles the price of an inspection. Which is why
+> the version that runs on every code change doesn't use it, and the reviewer gets booked
+> on a schedule instead.
+
 ```bash
 EVAL_PACE_MS=4000 node --env-file=../../.env src/run.js --tag=grounded
 ```
@@ -140,6 +179,26 @@ will show the judge's per-claim breakdown alongside.
 ---
 
 ## A4. ⭐⭐ Prove the gate blocks a regression — and find its blind spot
+
+> **In plain English.** A fire alarm you have never tested is decoration. You don't learn
+> anything from an inspection that always passes — you learn from deliberately damaging
+> the hotline and checking the inspection notices.
+>
+> The damage chosen here is the kind a sensible engineer would actually ship: instead of
+> handing the agent **five** pages from the cabinet, hand them **one**. It's 35% cheaper
+> and it sounds harmless.
+>
+> It isn't. Some questions need two pages to answer — the policy on one, the deadline on
+> another. With one page, the agent can only ever give you half the answer.
+>
+> And here's what this test found: **the inspection passed it anyway.** Four of the five
+> things it measures literally cannot see this kind of damage — they ask "did you find a
+> right page?" and one right page out of two still counts as a yes. The fifth measure
+> *did* see it, dropping from 80% to 70% — but it was only being **printed**, not
+> **enforced**. It had no vote.
+>
+> So A4 is the test that found a hole in the test suite. Changing the hotline is how you
+> discover what your inspection is blind to.
 
 The whole point of a gate is stopping a bad change. So break something.
 
@@ -218,6 +277,22 @@ suite good enough" is always *"it catches the failures we've thought of."*
 
 ## A5. Exit codes — what CI actually reads
 
+> **In plain English.** Nobody reads the scorecard. Not reliably, not on a Friday.
+>
+> The thing that decides whether your change is allowed into the codebase is a robot, and
+> the robot reads exactly **one number**: zero means "all clear, let it through", anything
+> else means "stop". Every chart, column and emoji above it is for humans; that single
+> number is the only part with authority.
+>
+> So A5 checks the number. A gorgeous red failing report that still hands back **zero**
+> blocks nothing at all — the robot waves the bad change through while the report sits in
+> a log nobody opens. We run one inspection that should pass and one rigged to fail, and
+> confirm we get `0` then `1`.
+>
+> The second half of the check is that it doesn't **crash** on the way out. A crash
+> produces its own error code, so a crashing suite can look like a failing one — you'd go
+> hunting for a bug in the hotline that was never there.
+
 ```bash
 cd projects/06-evals
 
@@ -239,6 +314,23 @@ echo "fail → $?"          # expect 1
 ---
 
 ## A6. Filters, and a sharp edge worth seeing
+
+> **In plain English.** A health inspector visits a restaurant and works down a checklist.
+> One line is **Kitchen hygiene**. The kitchen was shut that day — nothing was cooking,
+> there was nothing to look at. The inspector ticks it anyway.
+>
+> That tick is now indistinguishable from a kitchen that was inspected and found spotless.
+> Everyone who reads the certificate afterwards believes the wrong thing, and the
+> inspector didn't technically lie.
+>
+> Our inspection can run on a **subset** of the calls — only the trick questions, say.
+> Do that and some measures have nothing to work with: you cannot measure "how often does
+> it wrongly refuse a real caller?" in a run containing no real callers. Those used to
+> print a confident green **0%**.
+>
+> The fix is a third mark. Not just ✅ and ❌ but **➖ — I could not check this, and here
+> is why.** A6 runs the inspection twice on opposite halves of the calls, so each run
+> reports the half it genuinely measured and openly admits the half it couldn't see.
 
 ```bash
 cd projects/06-evals
@@ -303,6 +395,34 @@ Other useful tags: `grounded`, `trap`, `known-failure`, `multihop`, `numeric`.
 
 ## A7. Watch the rate limiter work
 
+> **In plain English.** A1 to A6 tested **the hotline**. A7 tests **the inspection team.**
+>
+> We're on a free phone plan with a cap on how much we can talk per minute. A real caller
+> never notices it — they ask, read the reply, think, ask again. That's one call every few
+> seconds and the cap may as well not exist.
+>
+> The inspection team doesn't behave like a person. It dials all 18 calls back to back as
+> fast as the line will carry them and burns the entire minute's allowance in a couple of
+> seconds. The phone company then stops answering: *"line's busy, try again in 6.2
+> seconds."*
+>
+> So A7 asks one question: **when the phone company cuts us off, does our harness know
+> the difference between "the hotline is broken" and "we were rude"?**
+>
+> A naive harness reports a failure — and that's a lie. The hotline answered every call it
+> was *allowed* to answer. The fault is in the measurement, not the thing being measured.
+> And a suite that can't tell those apart rots fast, because every red run becomes *"eh,
+> probably the rate limit, hit re-run"* — which is exactly the habit that lets a real
+> failure through.
+>
+> One detail worth noticing: it **doesn't guess** how long to wait. The error text says
+> `try again in 6.168s`, so it waits 6168 ms. The phone company knows when its own window
+> resets; we don't. Guessing low gets refused again, guessing high wastes the run.
+>
+> The lesson underneath: **a test suite is production software with its own failure
+> modes.** This one died at case 13 on its very first run — nothing it was testing was
+> wrong, it just hadn't accounted for being the only caller on the line.
+
 ```bash
 cd projects/06-evals
 EVAL_PACE_MS=0 node --env-file=../../.env src/run.js --no-judge
@@ -321,19 +441,82 @@ is **8,000 tokens per minute**, and each case ships five retrieved passages.
 Note the wait times are the provider's own (`try again in 6.168s`), parsed from the
 error — honouring its number beats guessing, since it knows when the window resets.
 
+**Also check the headline:**
+
+```
+  cost $0.003466   (system $0.003466 + judge $0.000000)
+  13.5s answering   ← system time only; excludes pacing and rate-limit waits
+```
+
+That `13.5s` is **not** how long the run took — a throttled run takes about a minute.
+It's the system's own answering time, which is the number worth tracking precisely
+*because* it excludes our waiting: include hold time and it swings with `EVAL_PACE_MS`
+rather than with anything about the system. It used to print bare, next to the cost,
+where it read as run duration.
+
+### ⭐ The bug this test found: the textbook backoff was the wrong backoff
+
+Look closely at a case that retried more than once:
+
+```
+⏳ rate limited on multihop-monkey-software, waiting 6543ms (attempt 1/5)
+⏳ rate limited on multihop-monkey-software, waiting  150ms (attempt 2/5)   ← ???
+⏳ rate limited on multihop-monkey-software, waiting 3572ms (attempt 3/5)
+```
+
+6543 and 3572 are parsed from the provider. **150 cannot be** — that branch adds a 250ms
+cushion, so it has a floor of 250. Attempt 2's 429 **carried no retry time**, and the
+fallback was `Math.random() × 2000`, which drew 150.
+
+We redialled a seventh of a second after being told the window was empty, and **burned
+one of five attempts on a retry that could not possibly have worked.**
+
+> Full jitter (`random × ceiling`) is the standard recommendation and it is correct for
+> the problem it solves: *many* clients retrying at once, where you want them scattered
+> so they don't stampede when the window opens.
+>
+> This is a different problem — **one** client waiting on a fixed window. There's nobody
+> to scatter away from, and a near-zero draw isn't aggressive, it's arithmetically
+> certain to fail. Now it uses **equal jitter**: half fixed, half random, so the wait
+> lands in `[base/2, base)` and can never collapse.
+>
+> **A correct algorithm applied to the wrong problem is still a bug** — and that class of
+> mistake survives code review, because the code looks exactly like the textbook.
+
+You can check the fix without touching the network — it simulates a 429 with no stated
+retry time and prints what the limiter decides:
+
+```bash
+cd projects/06-evals
+node -e "
+import('./src/limiter.js').then(async ({ withRetry }) => {
+  const err = Object.assign(new Error('Rate limit reached'), { status: 429 });
+  const waits = [];
+  const real = setTimeout;
+  global.setTimeout = (fn, ms) => (waits.push(Math.round(ms)), real(fn, 0));
+  await withRetry(() => { throw err; }, { onRetry: () => {} }).catch(() => {});
+  global.setTimeout = real;
+  console.log('waits:', waits);
+  console.log('floors:', [500, 1000, 2000, 4000]);
+  console.log('all above floor:', waits.every((w, i) => w >= [500,1000,2000,4000][i]));
+});"
+```
+
+**Expect** four waits, each at or above its floor, and `all above floor: true`.
+
 ---
 
 ## Checklist
 
-| # | Run | Pass if |
-|---|---|---|
-| A1 | `npm run eval -- --no-judge` | 16/16 tracked, gate ✅, two columns shown |
-| A2 | `npm run eval:sweep` | interleaving section names `trap-grade12` above 7 cases |
-| A3 | `--tag=grounded` with judge | 8/8, judge cost ≈ system cost |
-| A4 | `ANSWER_TOP_K=1 ... --gate` | non-zero exit code |
-| A5 | the two exit-code commands | `0` then `1`, no crash |
-| A6 | `--tag=out-of-scope` | `➖` on the unmeasured retrieval checks |
-| A7 | `EVAL_PACE_MS=0` | `⏳ rate limited ...` lines appear |
+| # | Run | Pass if | In one line |
+|---|---|---|---|
+| A1 | `npm run eval -- --no-judge` | 16/16 tracked, gate ✅, two columns shown | place 18 scripted calls and read the scorecard |
+| A2 | `npm run eval:sweep` | interleaving section names `trap-grade12` above 7 cases | **no strictness dial exists** that keeps real callers and blocks the trick |
+| A3 | `--tag=grounded` with judge | 8/8, judge cost ≈ system cost | the second reviewer costs as much as the thing it reviews |
+| A4 | `ANSWER_TOP_K=1 ... --gate` | non-zero exit code | break the hotline on purpose — and find what the inspection is blind to |
+| A5 | the two exit-code commands | `0` then `1`, no crash | the robot reads one number, not the report |
+| A6 | `--tag=out-of-scope` | `➖` on the unmeasured retrieval checks | "couldn't check" must not look like "checked, fine" |
+| A7 | `EVAL_PACE_MS=0` | `⏳ rate limited ...` lines appear | tests the inspection team, not the hotline: being rude ≠ being broken |
 
 ---
 ---
