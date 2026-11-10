@@ -22,6 +22,16 @@ PRACTICE.md
 # reads as optimising for appearances rather than building.
 RESUME.md
 
+# ⚠️ Actual resume FILES, which carry a phone number, email and often an address.
+# This repo is PUBLIC: committing one publishes it, and deleting it afterwards does
+# not remove it from the git history or from anyone who has already cloned.
+*[Rr]esume*.docx
+*[Rr]esume*.pdf
+*[Rr]esume*.doc
+*[Cc][Vv].docx
+*[Cc][Vv].pdf
+resumes/
+
 # Personal reference notes — background topics (networking, protocols, tooling)
 # looked up along the way. Useful to revisit; not part of the project.
 reference/
