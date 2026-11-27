@@ -266,7 +266,7 @@ for (const id of ids){
   o[id]='<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents '+(id+1)+' 0 R >>';
   o[id+1]='<< /Length 0 >>\nstream\n\nendstream'; }
 let p='%PDF-1.4\n'; const f=[];
-for(let i=1;i<o.length;i++){ if(!o[i])continue; f[i]=Buffer.byteLength(p,'latin1'); p+=i+' 0 obj\n'+o[i]+'\nendobj\n'; }
+for(let i=1;i<o.length;i++){ if(o[i]===undefined)continue; f[i]=Buffer.byteLength(p,'latin1'); p+=i+' 0 obj\n'+o[i]+'\nendobj\n'; }
 const x=Buffer.byteLength(p,'latin1');
 p+='xref\n0 '+o.length+'\n0000000000 65535 f \n';
 for(let i=1;i<o.length;i++) p+=String(f[i]??0).padStart(10,'0')+' 00000 n \n';

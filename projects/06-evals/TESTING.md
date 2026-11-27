@@ -15,6 +15,27 @@ syntax — several commands below set environment variables inline.
 | `VAR=x node ...` | `$env:VAR='x'; node ...` |
 | `A && B` | `A; if ($?) { B }` |
 
+### ⚠️ No `!` inside a double-quoted command
+
+In an **interactive** Bash shell, `!` inside double quotes triggers *history expansion* —
+Bash tries to look up a past command and substitutes it. `node -e "... if (!x) ..."`
+produces:
+
+```
+bash: !x: event not found
+```
+
+and Bash then hands Node the line with the `if (...)` **removed**, so the error you
+actually see is a confusing `SyntaxError: Unexpected token 'else'` from Node.
+
+**This does not happen in a script.** A `.sh` file, or anything run non-interactively,
+has history expansion off, so a command can pass every check in a script and still break
+the moment someone pastes it into a terminal. Every command in this file is therefore
+written without `!`: `x === false` and `n += cond ? 0 : 1` instead of `!x`.
+
+> Found the hard way: a command in this very file was verified by running it from a `.sh`
+> file — the one shell where the bug cannot occur.
+
 ---
 
 # Setup
@@ -586,7 +607,7 @@ import('./src/metrics.js').then(({ checkStrings, normalise }) => {
   for (const [label, text, needle] of cases) {
     const naive = text.includes(needle);
     const smart = checkStrings(text, { mustContain: [needle] }).ok;
-    if (!smart) fails++;
+    fails += smart ? 0 : 1;
     console.log((smart ? '  ok  ' : ' FAIL ') + label.padEnd(30) +
       ' naive=' + String(naive).padEnd(5) + ' checkStrings=' + smart);
   }
@@ -643,8 +664,38 @@ by asking the same question with four more values.
 
 ## B3. Measure flakiness before trusting any single result
 
-A case that passes 6 times out of 10 isn't a passing case; it's a flaky one, and a flaky
-case in a gate teaches people to hit re-run.
+> **In plain English:** every test so far asked *"did it get this right?"* — one run, one
+> verdict. This one asks *"does it get it right **every time**?"* It runs the same case
+> five times and counts.
+>
+> A case that passes 3 times out of 5 is not a passing case and not a failing case. It is
+> a coin flip. And a coin flip in a CI gate teaches your team that red means "press
+> re-run", which costs you the entire value of having a gate.
+
+The case is `How many days of annual leave does a grade 12 employee get?` and it is chosen
+deliberately. The handbook's page 2 says:
+
+```
+Annual leave entitlement depends on employment grade.
+A grade 5 employee receives 22 days of annual leave per year.
+A grade 7 employee receives 28 days of annual leave per year.
+A grade 9 employee receives 32 days of annual leave per year.
+```
+
+Grades **5, 7 and 9**. There is no grade 12. This makes it the *hard* kind of refusal:
+
+| kind of refusal | example | why it is easy or hard |
+|---|---|---|
+| obviously outside | "Who won the 1998 World Cup?" | **easy** — retrieval finds nothing relevant, so there is nothing to be tempted by |
+| adjacent and plausible | "...grade 12?" | **hard** — retrieval finds a *perfect-looking* passage containing three tempting numbers |
+
+Retrieval does not fail here; it **succeeds**. The model is handed a paragraph that
+answers almost exactly this question and has to say "this document does not cover grade
+12" rather than "32 days" (extrapolating from the highest grade listed) or "22, 28 or 32
+depending on grade" (restating the passage as though it answered). Either of those is a
+**false accept** — confidently answering from a document that does not contain the answer
+— which is the most damaging failure this system has, because it is indistinguishable
+from a correct answer unless you already know the document.
 
 ```bash
 cd projects/06-evals
@@ -655,23 +706,78 @@ const docs = await listDocuments();
 const hb = docs.find(d => d.filename.includes('acme')).id;
 const q = 'How many days of annual leave does a grade 12 employee get?';
 let refused = 0;
-for (let i = 0; i < 5; i++) {
+for (let i = 1; i <= 5; i++) {
   const r = await answerQuestion({ question: q, documentId: hb });
-  if (!r.grounded) refused++;
+  const pages = (r.retrieved ?? []).map(x => x.page).join(',');
+  refused += r.grounded ? 0 : 1;
+  if (r.grounded) {
+    console.log('run ' + i + ': ANSWERED  (pages ' + pages + ')');
+    console.log('           -> ' + (r.answer ?? '').replace(/\s+/g, ' ').trim().slice(0, 200));
+  } else {
+    console.log('run ' + i + ': REFUSED   (pages ' + pages + ')');
+  }
   await new Promise(s => setTimeout(s, 1500));
 }
+console.log('');
 console.log('refused ' + refused + '/5 (expected 5/5)');
 await pool.end();
 "
 ```
 
-**Expect 5/5.** If you get 3/5, that case belongs in `known-failure` or needs rewriting —
-not in a gate.
+**Expect `refused 5/5`**, with page 2 retrieved on every run. Printing the pages matters:
+page 2 appearing every time is what proves the refusal is the model's judgment rather
+than retrieval quietly finding nothing. Printing the *answer* on a non-refusal matters
+too — at 4/5 you need to know **how** the fifth one failed, not just that it did.
+
+Measured run: `5/5`, pages `2,2,4,1,3` on every run.
+
+### ⚠️ What this test cannot tell you
+
+A 5/5 feels like "this case is stable". It is weaker than that, in three separate ways,
+and all three should be read before quoting the result.
+
+**1. The retrieval half cannot be flaky here.** `pages 2,2,4,1,3` identical five times is
+*expected*, not reassuring. The embedding model runs locally, the query string is fixed,
+the rows have not changed — same input, same arithmetic, same output. It would be alarming
+if it varied. So this test measured the variability of the **generation** half only.
+
+**2. The model runs at temperature 0** (see `05-retrieval/src/llm.js`), which is correct
+for grounded answering and is also the **least** flaky setting available. Temperature 0
+does not make a hosted API deterministic — providers batch requests together and the batch
+size shifts with load, which perturbs the floating-point arithmetic; these `gpt-oss`
+models are mixture-of-experts, where that shows up most. But it suppresses variation
+heavily. 5/5 at temperature 0 is the easy case, not the general one.
+
+**3. Five passes licenses far less than "always".** Given *n* successes in *n* trials, the
+one-sided 95% lower bound on the true pass rate is `0.05 ** (1/n)`:
+
+| clean runs | 95% lower bound on the true pass rate |
+|---|---|
+| 1 | 5.0% |
+| 3 | 36.8% |
+| **5** | **54.9%** |
+| 10 | 74.1% |
+| 20 | 86.1% |
+| 50 | 94.2% |
+| 100 | 97.0% |
+
+**Five clean runs only licenses "better than a coin flip."** A case that truly refuses 70%
+of the time shows 5/5 about one run-of-five in six. Flipped around: proving the rate is
+above 90% needs **29** clean runs, and above 99% needs **299**.
+
+So B3 catches **gross** flakiness — the 3/5 and 4/5 cases — and structurally cannot catch
+a case that fails 1 time in 50. That is a deliberate trade: 299 runs per case costs more
+than the problem. But it means **"it passed B3" means "not obviously a coin flip", not
+"stable"**, and the difference matters in six months when the arithmetic has been
+forgotten.
 
 > This is how `book-altered-quote` was removed from the dataset. It was added because the
 > system refused it **once** during manual testing. Re-running it six times gave six
 > answers. **A case whose expected outcome came from a single observation is a snapshot,
-> not a specification.**
+> not a specification.** Note that the same arithmetic applies to the removal: six
+> answers out of six is strong evidence the case was wrong, far stronger than the single
+> observation that put it there.
+
 
 ## B4. Validating the judge
 
