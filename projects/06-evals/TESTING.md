@@ -546,23 +546,100 @@ should refuse to start.
 
 ## B2. The Unicode normalisation that fixes false failures
 
+> **In plain English:** there are characters that look exactly like a space on screen
+> but are not the space key. Typographers invented them so a date never splits across
+> two lines — `31 March` with an unbreakable gap instead of a normal one. It prints
+> identically and it is a completely different character underneath. Models that write
+> well emit them constantly: unbreakable spaces in dates, unbreakable hyphens in order
+> codes, curly apostrophes in prose.
+>
+> That broke this suite on its very first run. A check said `answer missing: 31 March`
+> about an answer that read "...expire on 31 March." on screen. The computer compares
+> by character number, not by appearance, and `space = 32` is not `narrow space = 8239`.
+>
+> This test proves the fix works: a plain comparison reports MISSING, ours reports FOUND,
+> for text that is correct either way.
+
+**Note the `\u` escapes.** The fixture characters are invisible, so writing them
+literally makes the test fragile: one copy-paste through anything that normalises text
+and the invisible character becomes a plain space, the naive check starts passing, and
+the test reports a confident green while proving nothing. Building each character from
+its number cannot be lost in transit.
+
 ```bash
 cd projects/06-evals
 node -e "
-import('./src/metrics.js').then(({ checkStrings }) => {
-  const withNarrowSpace = 'Carried-over days expire on 31 March.';
-  console.log('looks like:', JSON.stringify(withNarrowSpace));
-  console.log('naive includes(\"31 March\"):', withNarrowSpace.includes('31 March'));
-  console.log('checkStrings:', checkStrings(withNarrowSpace, { mustContain: ['31 March'] }));
+import('./src/metrics.js').then(({ checkStrings, normalise }) => {
+  const cases = [
+    ['U+202F narrow no-break space', 'Carried-over days expire on 31\u202FMarch.', '31 March'],
+    ['U+00A0 no-break space',        'Expires on 31\u00A0March.',                  '31 March'],
+    ['U+2011 non-breaking hyphen',   'Your order A\u20111001 shipped.',            'A-1001'],
+    ['U+2013 en dash',               'Your order A\u20131001 shipped.',            'A-1001'],
+    ['U+2019 curly apostrophe',      'It is the author\u2019s view.',              \"author's\"],
+    ['U+200B zero-width space',      'Expires on 31\u200B March.',                 '31 March'],
+    ['U+200B inside a code',         'Order A\u200B-1001 shipped.',                'A-1001'],
+    ['U+FEFF zero-width no-break',   'Expires on 31\uFEFF March.',                 '31 March'],
+    ['U+2060 word joiner in code',   'Order A\u2060-1001 shipped.',                'A-1001'],
+    ['plain ASCII (control)',        'Expires on 31 March.',                       '31 March'],
+  ];
+  let fails = 0;
+  for (const [label, text, needle] of cases) {
+    const naive = text.includes(needle);
+    const smart = checkStrings(text, { mustContain: [needle] }).ok;
+    if (!smart) fails++;
+    console.log((smart ? '  ok  ' : ' FAIL ') + label.padEnd(30) +
+      ' naive=' + String(naive).padEnd(5) + ' checkStrings=' + smart);
+  }
+  console.log('failures:', fails);
+  console.log('ZWSP in a code gives:', JSON.stringify(normalise('Order A\u200B-1001 shipped.')));
 });"
 ```
 
-**Expect** the naive check to say `false` and `checkStrings` to say `ok: true`.
+**Expect** all ten `ok`, `failures: 0`, and `"order a-1001 shipped."` on the last line.
 
-**This is a real bug the suite hit on its first run.** `U+202F` NARROW NO-BREAK SPACE
-looks identical to a space and isn't one. Models emit typographically-correct characters
-constantly — narrow spaces in dates, non-breaking hyphens in identifiers, curly quotes
-in prose.
+Three lines carry the weight:
+
+| line | what it proves |
+|---|---|
+| `U+200B inside a code` → `order a-1001 shipped.` | the zero-width character was **deleted**, not swapped for a space — spacing it would give `a -1001`, which still fails |
+| `plain ASCII (control)` → `naive=true` | the one case where a plain comparison *should* succeed, and does. Without it, the whole test could be green because `checkStrings` returns `true` indiscriminately |
+| every other line → `naive=false` | each of those is a false failure that used to happen and now doesn't |
+
+### ⭐ The gap found by widening this test
+
+The original check tested one character and passed. Widening it to five found that
+**U+200B ZERO WIDTH SPACE was not handled at all** — and, more interestingly, that
+U+FEFF *was* handled **by accident**.
+
+U+FEFF was never in the explicit character class. It was being caught by the
+`.replace(/\s+/g, ' ')` cleanup at the end, because JavaScript's specification lists
+U+FEFF as whitespace. It deliberately excludes U+200B. So of two near-identical
+zero-width characters, one was swept up and one sailed through, for a reason that had
+nothing to do with any decision in this file.
+
+A second, quieter problem in the same class: U+2060 WORD JOINER *was* in the list, but
+was being replaced **with a space**. That is backwards for a zero-width character.
+These things sit *inside* words — `A​-1001` is one token to a human eye — so
+turning one into a space breaks the very word it was hiding in.
+
+The fix, in `normalise()`:
+
+```js
+.replace(/[\u200B-\u200D\u2060\uFEFF]/g, '')   // zero-width → deleted
+.replace(/[\u00A0\u2007\u2009\u200A\u202F]/g, ' ')  // space-like → a plain space
+```
+
+Both lists were also rewritten from literal characters to `\u` escapes. Previously the
+space list in the source *was* a row of invisible bytes: any editor or formatter that
+normalised the file would have silently disarmed the function, with no error anywhere.
+The dash list went the same way — it read `[‐-―−]`, where the middle character is a
+**range marker**, not a literal hyphen. `[\u2010-\u2015\u2212]` says the same thing
+out loud.
+
+**The lesson, which is the reusable part:** a test that exercises one input proves one
+input. This test passed from the day it was written, and the thing it was guarding had
+a hole in it the whole time. The hole was not found by reading the code — it was found
+by asking the same question with four more values.
 
 ## B3. Measure flakiness before trusting any single result
 

@@ -113,10 +113,26 @@ export function classifyBehaviour(expected, actuallyAnswered) {
 function normalise(text) {
   return (text ?? '')
     .normalize('NFKC')
-    // every space-like character → a plain space
-    .replace(/[     ⁠]/g, ' ')
-    // every dash-like character → a plain hyphen
-    .replace(/[‐-―−]/g, '-')
+    // ⭐ Zero-width characters are DELETED, not turned into spaces. They sit INSIDE
+    // words, so swapping one for a space breaks the very word it was hiding in:
+    // "A<U+200B>-1001" would become "A -1001" and stop matching "A-1001".
+    //
+    // Before this line U+200B slipped through completely, while U+FEFF passed only by
+    // ACCIDENT: the `\s+` collapse below catches U+FEFF because JavaScript's spec lists
+    // it as whitespace, and misses U+200B because the spec deliberately does not. One
+    // was a coincidence and the other was a hole; neither was a decision made here.
+    .replace(/[\u200B-\u200D\u2060\uFEFF]/g, '')
+    // Every space-like character → a plain space.
+    //
+    // Written as escapes on purpose. This list used to be the literal characters, which
+    // meant the source of the function was itself a row of invisible bytes — one editor
+    // or formatter normalising the file would have silently disarmed it, with no error.
+    .replace(/[\u00A0\u2007\u2009\u200A\u202F]/g, ' ')
+    // Every dash-like character → a plain hyphen. The range is U+2010 HYPHEN through
+    // U+2015 HORIZONTAL BAR (which includes U+2011 NON-BREAKING HYPHEN, the one that
+    // breaks order codes like A-1001), plus U+2212 MINUS SIGN. Spelled as escapes
+    // because the old form, [‐-―−], hid a range marker that reads like a literal hyphen.
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
     // curly quotes → straight
     .replace(/[‘’]/g, "'")
     .replace(/[“”]/g, '"')
