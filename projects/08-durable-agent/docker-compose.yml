@@ -1,0 +1,51 @@
+# Two containers with very different jobs.
+#
+#   postgres   the filing cabinet. Every case file lives here. Losing it loses the work.
+#   redis      the bell. It tells workers there is something to do. Losing it loses nothing,
+#              because workers also check the cabinet themselves.
+#
+# Separate from project 04/05's containers, on different ports, because the Redis settings
+# below are the OPPOSITE of what a cache needs.
+
+services:
+  postgres:
+    # Plain Postgres is enough here. This image is used because project 05 already
+    # downloaded it; the vector extension in it goes unused.
+    image: pgvector/pgvector:pg17
+    container_name: ai-learning-agent-db
+    environment:
+      POSTGRES_USER: agent
+      POSTGRES_PASSWORD: agent
+      POSTGRES_DB: agent
+    ports:
+      - '127.0.0.1:5434:5432'
+    volumes:
+      - agentdata:/var/lib/postgresql/data
+    mem_limit: 256m
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U agent -d agent']
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:alpine
+    container_name: ai-learning-agent-queue
+    ports:
+      - '127.0.0.1:6380:6379'
+    # `noeviction`: when memory is full, refuse new writes. Project 04's cache used
+    # `allkeys-lru`, which quietly deletes old keys. For a cache that's a miss. For a
+    # queue it's a job that silently never happens.
+    #
+    # `--save ""`: nothing is written to disk. On purpose, so that losing the queue is a
+    # normal event you can test (TESTING.md B2) rather than a disaster.
+    command: redis-server --maxmemory 64mb --maxmemory-policy noeviction --save ""
+    mem_limit: 96m
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  agentdata:

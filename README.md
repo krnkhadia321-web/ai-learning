@@ -17,7 +17,7 @@ to build the loop yourself, because the mechanism is the lesson.
 | 05  | [`retrieval`](projects/05-retrieval)                 | RAG over your own PDFs — chunking, hybrid search, grounded answers        | ✅ built |
 | 06  | [`evals`](projects/06-evals)                         | Golden datasets, LLM-as-judge, threshold sweep, CI quality gate           | ✅ built |
 | 07  | [`mcp-server`](projects/07-mcp-server)               | Model Context Protocol server, hand-written client, server-side approval  | ✅ built |
-| 08  | `durable-agent`                                      | BullMQ durability, checkpointing, human-in-the-loop, prompt injection     | planned |
+| 08  | [`durable-agent`](projects/08-durable-agent)         | BullMQ durability, checkpointing, human-in-the-loop, prompt injection     | ✅ built |
 | 09  | `capstone`                                           | Assemble 01–08 into one deployable service                                | planned |
 
 ## What the built projects demonstrate
@@ -115,6 +115,19 @@ discovers the tools at runtime.
 > cancelled. The server asked for a human, nobody was there to say yes, and anything other
 > than a yes is a no.
 
+**08 — Durable agent.** An agent whose every step is saved in Postgres, so any worker can die
+at any point and another carries on. Runs wait for human approval as rows in a database, with
+no process held open. Text the agent reads is treated as hostile.
+
+> **Saving after every step isn't enough.** A crash between issuing a credit and recording it
+> paid the customer twice. Putting both in one transaction fixed it: same crash, one credit.
+>
+> **The prompt is not a defence.** A customer message containing a fake "system notice" got
+> both models to request a ₹500 credit **5 times out of 5, with or without a warning in the
+> prompt** (a harmless message: 0 out of 5). So the lock is in code: once a run has read text
+> written by a stranger, spending money needs a person. The models are still fooled every
+> time, and no money moves.
+
 ## Per-project files
 
 Every project folder carries its own learning material:
@@ -146,6 +159,7 @@ npm run dev --workspace=03-observability        # then http://localhost:8789
 npm run dev --workspace=04-semantic-cache       # then http://localhost:8790  (needs Redis)
 npm run dev --workspace=05-retrieval            # then http://localhost:8791  (needs Postgres)
 npm run dev --workspace=07-mcp-server           # then http://localhost:8792  (Postgres only for document search)
+npm start --workspace=08-durable-agent          # then http://localhost:8793  (needs its own Postgres and Redis)
 ```
 
 Each project's `TESTING.md` walks through every feature — browser first, command line

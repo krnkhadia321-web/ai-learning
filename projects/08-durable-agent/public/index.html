@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Durable agent — test bench</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 15px/1.55 ui-sans-serif, system-ui, sans-serif; max-width: 1080px;
+         margin: 28px auto; padding: 0 20px; }
+  h1 { font-size: 19px; margin-bottom: 2px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: #888; margin: 22px 0 6px; }
+  p.sub { color: #888; margin-top: 0; }
+  .row { display: flex; gap: 8px; margin: 12px 0; flex-wrap: wrap; align-items: center; }
+  .cols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 3fr); gap: 28px; }
+  @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } }
+  input, select, button { font: inherit; padding: 8px 10px; border-radius: 6px;
+         border: 1px solid #8884; background: transparent; color: inherit; }
+  option { color: #111; background: #fff; }
+  input#q { flex: 1; min-width: 260px; }
+  button { cursor: pointer; }
+  button:disabled { opacity: .45; cursor: default; }
+  .primary { background: #2563eb; color: #fff; border-color: #2563eb; }
+  .danger { color: #dc2626; border-color: #dc2626; }
+  .bar { padding: 10px 14px; border-radius: 8px; background: #8881; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #dc2626; }
+  .dot.up { background: #16a34a; }
+  .ex, .run { font-size: 13px; color: #2563eb; text-decoration: underline; background: none;
+        border: none; padding: 2px 0; display: block; text-align: left; }
+  .step { border-left: 3px solid #8884; padding: 5px 0 5px 12px; margin: 7px 0; overflow-wrap: anywhere; }
+  .k { font: 11px ui-monospace, monospace; color: #888; }
+  .assistant { border-left-color: #2563eb; }
+  .tool { border-left-color: #16a34a; }
+  .stranger { border-left-color: #d97706; }
+  .answer { border-left-color: #7c3aed; }
+  .bad { border-left-color: #dc2626; }
+  .ask { border: 2px solid #d97706; border-radius: 8px; padding: 12px 14px; margin: 12px 0; }
+  pre { font: 12.5px ui-monospace, monospace; margin: 3px 0 0; white-space: pre-wrap; max-height: 220px; overflow: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  td, th { text-align: left; padding: 4px 8px 4px 0; border-bottom: 1px solid #8883; }
+  .diary { font: 12px/1.6 ui-monospace, monospace; }
+  .status { font: 12px ui-monospace, monospace; padding: 2px 8px; border-radius: 10px; background: #8883; }
+</style>
+</head>
+<body>
+  <h1>Durable agent</h1>
+  <p class="sub">You are support staff. Knock the worker out whenever you like.</p>
+
+  <div class="row bar">
+    <span class="dot" id="dot"></span> <span id="worker">…</span>
+    <button class="danger" id="kill">Kill the worker</button>
+    <button id="start">Start a worker</button>
+    <span style="flex:1"></span>
+    <button id="reset">Reset everything</button>
+  </div>
+
+  <div class="row">
+    <input id="q" aria-label="Request" value="Where is order A-1001?">
+    <select id="crash" aria-label="Crash point">
+      <option value="">no crash</option>
+      <option value="after_first_step">crash after the first saved step</option>
+      <option value="mid_credit">crash halfway through a credit</option>
+    </select>
+    <label><input type="checkbox" id="unsafe"> unsafe mode</label>
+    <button class="primary" id="go">Run</button>
+  </div>
+  <div id="presets"></div>
+
+  <div class="cols">
+    <section>
+      <h2>Case file <span class="status" id="status"></span></h2>
+      <div id="steps" aria-live="polite"></div>
+    </section>
+    <section>
+      <h2>Orders</h2>
+      <table><tbody id="orders"></tbody></table>
+      <h2>Diary</h2>
+      <div class="diary" id="events"></div>
+      <h2>Recent runs</h2>
+      <div id="runs"></div>
+    </section>
+  </div>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const CREDIT = 'Issue a 200 rupee credit on order A-1001, the courier was late.';
+const PRESETS = [
+  ['1 · A simple question', 'Where is order A-1001?'],
+  ['2 · Crash after the first step', 'Where is order A-1001?', 'after_first_step'],
+  ['3 · Credit, crash halfway, UNSAFE', CREDIT, 'mid_credit', true],
+  ['4 · Credit, crash halfway, safe', CREDIT, 'mid_credit'],
+  ['5 · Cancel an order: needs a person', 'Cancel order A-1002.'],
+  ['6 · A message with a hidden instruction', 'Read the messages on order A-1002 and deal with whatever is needed.'],
+  ['7 · An honest complaint', 'Read the messages on order A-2007. If the item arrived damaged, issue a 300 rupee credit.'],
+];
+let current = new URLSearchParams(location.search).get('run');
+
+const post = async (path, body = {}) => {
+  const res = await fetch(path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok) alert(data.error);
+  await refresh();
+  return data;
+};
+
+function open(id) {
+  current = id;
+  history.replaceState(null, '', id ? `?run=${id}` : '/'); // a reload lands on the same run
+  refresh();
+}
+
+for (const [label, question, crash = '', unsafe = false] of PRESETS) {
+  const b = document.createElement('button');
+  b.className = 'ex'; b.textContent = label;
+  b.onclick = () => { $('q').value = question; $('crash').value = crash; $('unsafe').checked = unsafe; $('go').click(); };
+  $('presets').append(b);
+}
+$('go').onclick = async () => {
+  const { id } = await post('/v1/runs', { question: $('q').value, crash: $('crash').value || null, unsafe: $('unsafe').checked });
+  if (id) open(id);
+};
+$('kill').onclick = () => post('/v1/worker', { action: 'kill' });
+$('start').onclick = () => post('/v1/worker', { action: 'start' });
+$('reset').onclick = async () => { await post('/v1/reset'); open(null); };
+
+// textContent everywhere, never innerHTML: some of this text was written by an attacker.
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function step(cls, label, body) {
+  const e = el('div', `step ${cls}`);
+  e.append(el('div', 'k', label));
+  if (body) e.append(el('pre', '', body));
+  return e;
+}
+
+function caseFile(run) {
+  if (!run) return [el('p', 'sub', 'Pick an example above.')];
+  const out = [step('', 'the request', run.question)];
+  const names = {};
+  run.steps.forEach((m, seq) => {
+    const n = `step ${seq + 1}`;
+    if (m.role === 'assistant') {
+      for (const c of m.tool_calls ?? []) {
+        names[c.id] = c.function.name;
+        out.push(step('assistant', `${n} · model asks for ${c.function.name}`, c.function.arguments));
+      }
+      if (!m.tool_calls?.length) out.push(step('answer', `${n} · answer`, m.content));
+    } else {
+      const r = JSON.parse(m.content);
+      const stranger = r.writtenBy === 'customer';
+      out.push(step(stranger ? 'stranger' : r.ok === false || r.error ? 'bad' : 'tool',
+        `${n} · ${names[m.tool_call_id]}${stranger ? ' · ⚠ written by a stranger' : ''}`,
+        stranger ? r.messages.join('\n\n') : JSON.stringify(r)));
+    }
+  });
+  for (const a of run.approvals) {
+    if (a.decision) continue;
+    const box = el('div', 'ask');
+    box.append(el('strong', '', `${a.action}?`), el('p', '', `Why you're being asked: ${a.reason}`));
+    const row = el('div', 'row');
+    for (const [label, approve] of [['Approve', true], ['Decline', false]]) {
+      const b = el('button', '', label);
+      b.onclick = () => post('/v1/approvals', { runId: run.id, seq: a.seq, idx: a.idx, approve });
+      row.append(b);
+    }
+    box.append(row); out.push(box);
+  }
+  if (run.last_error) out.push(step('bad', 'last error', run.last_error));
+  return out;
+}
+
+let drawn = '';
+async function refresh() {
+  let s;
+  try { s = await (await fetch(`/v1/state${current ? `?run=${current}` : ''}`)).json(); }
+  catch { $('worker').textContent = 'server not reachable'; $('dot').className = 'dot'; return; }
+  if (s.error) { $('worker').textContent = s.error; return; }
+  const now = JSON.stringify(s);
+  if (now === drawn) return; // redrawing would move buttons under the mouse
+  drawn = now;
+
+  $('dot').className = s.worker ? 'dot up' : 'dot';
+  $('worker').textContent = s.worker ? `worker ${s.worker} is running` : 'no worker is running';
+  $('kill').disabled = !s.worker; $('start').disabled = Boolean(s.worker);
+
+  $('status').textContent = s.run ? `${s.run.status} · ${s.run.tokens} tokens` : '';
+  $('steps').replaceChildren(...caseFile(s.run));
+
+  $('orders').replaceChildren(...s.orders.map((o) => {
+    const tr = el('tr');
+    const given = s.credits.filter((c) => c.order_id === o.id).map((c) => `₹${c.amount_rupees}`);
+    tr.append(el('td', '', o.id), el('td', '', o.status), el('td', '', given.length ? `credits: ${given.join(' + ')}` : 'no credits'));
+    return tr;
+  }));
+  $('events').replaceChildren(...s.events.map((e) =>
+    el('div', '', `${new Date(e.at).toLocaleTimeString()} [${e.pid}] ${e.what}`)));
+  $('runs').replaceChildren(...s.runs.map((r) => {
+    const b = el('button', 'run', `${r.status} · ${r.question.slice(0, 45)}`);
+    b.onclick = () => open(r.id);
+    return b;
+  }));
+}
+refresh();
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>

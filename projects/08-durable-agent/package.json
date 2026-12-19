@@ -1,0 +1,21 @@
+{
+  "name": "08-durable-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "An agent that survives crashes, waits days for human approval without holding a process open, and treats text it reads as hostile.",
+  "scripts": {
+    "start": "node --env-file=../../.env src/server.js",
+    "worker": "node --env-file=../../.env src/worker.js",
+    "injection": "node --env-file=../../.env scripts/injection.js",
+    "db:up": "docker compose up -d --wait",
+    "db:down": "docker compose down",
+    "db:reset": "docker compose down -v && docker compose up -d --wait"
+  },
+  "dependencies": {
+    "bullmq": "^6.9.0",
+    "ioredis": "^5.4.1",
+    "pg": "^8.13.1",
+    "zod": "^3.25.76"
+  }
+}
