@@ -1,0 +1,29 @@
+{
+  "name": "09-capstone",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Projects 01-08 assembled into one deployable service",
+  "scripts": {
+    "demo": "docker compose --env-file ../../.env --env-file demo.env up -d --build --wait",
+    "up": "docker compose --env-file ../../.env up -d --build --wait",
+    "trace": "docker compose --env-file ../../.env --env-file demo.env --env-file tracing.env --profile tracing up -d --build --wait",
+    "add-user": "docker compose --env-file ../../.env run --rm setup node src/setup.js add-user",
+    "down": "docker compose --env-file ../../.env --profile tracing down",
+    "reset": "docker compose --env-file ../../.env --profile tracing down -v",
+    "logs": "docker compose --env-file ../../.env logs -f app worker",
+    "gate": "node scripts/gate.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@opentelemetry/api": "^1.9.1",
+    "@opentelemetry/exporter-trace-otlp-http": "^0.222.0",
+    "@opentelemetry/resources": "^2.11.0",
+    "@opentelemetry/sdk-node": "^0.222.0",
+    "@opentelemetry/semantic-conventions": "^1.43.0",
+    "bullmq": "^6.9.0",
+    "ioredis": "^5.4.1",
+    "pg": "^8.13.1",
+    "zod": "^3.25.76"
+  }
+}

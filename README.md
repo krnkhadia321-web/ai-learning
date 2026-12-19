@@ -1,7 +1,7 @@
 # AI Learning — a backend engineer's path into production AI
 
 Small projects, each teaching one skill you need to run an LLM in production rather than
-demo one. Assembled into a capstone at the end.
+demo one, then assembled into one deployable service.
 
 Plain JavaScript (ESM), Node 20+, Docker for infra. **No agent frameworks** — the point is
 to build the loop yourself, because the mechanism is the lesson.
@@ -18,7 +18,7 @@ to build the loop yourself, because the mechanism is the lesson.
 | 06  | [`evals`](projects/06-evals)                         | Golden datasets, LLM-as-judge, threshold sweep, CI quality gate           | ✅ built |
 | 07  | [`mcp-server`](projects/07-mcp-server)               | Model Context Protocol server, hand-written client, server-side approval  | ✅ built |
 | 08  | [`durable-agent`](projects/08-durable-agent)         | BullMQ durability, checkpointing, human-in-the-loop, prompt injection     | ✅ built |
-| 09  | `capstone`                                           | Assemble 01–08 into one deployable service                                | planned |
+| 09  | [`capstone`](projects/09-capstone)                   | 01–08 as one deployable service: login, budgets, containers, release gate | ✅ built |
 
 ## What the built projects demonstrate
 
@@ -128,6 +128,31 @@ no process held open. Text the agent reads is treated as hostile.
 > written by a stranger, spending money needs a person. The models are still fooled every
 > time, and no money moves.
 
+**09 — Capstone.** All of it as one service: a staff assistant that answers from a handbook and
+acts on orders, with logins, two-person approval, per-user budgets, and an MCP door for Claude
+Code. Five containers, about 380 MB, started with one command.
+
+> **The interesting part is what didn't fit.** Project 01 says stop when the customer leaves, and
+> 08 says never stop. Project 04's rule for safe caching, applied here, would have cached *only*
+> the answers where the model looked nothing up.
+>
+> **The release gate passed a broken service.** 10 out of 10 on the exam, every security check
+> green, and then it refused an ordinary credit request. Every check tested that something was
+> *blocked*, and a service that refuses everything passes all of those. It now also has to prove
+> that normal work gets done.
+
+```
+ browser ─────┐                                   ┌─▶ Postgres (state, handbook, cache, ledger)
+              ├─▶ app ──▶ Redis queue ──▶ worker ─┤
+ Claude Code ─┘    ▲                        │ ×2  └─▶ LLM
+                   └──── live drafts ───────┘
+```
+
+```bash
+npm run demo --workspace=09-capstone    # then http://localhost:8794, key: demo-asha
+npm run gate --workspace=09-capstone    # exit code 0: fit to ship
+```
+
 ## Per-project files
 
 Every project folder carries its own learning material:
@@ -160,6 +185,7 @@ npm run dev --workspace=04-semantic-cache       # then http://localhost:8790  (n
 npm run dev --workspace=05-retrieval            # then http://localhost:8791  (needs Postgres)
 npm run dev --workspace=07-mcp-server           # then http://localhost:8792  (Postgres only for document search)
 npm start --workspace=08-durable-agent          # then http://localhost:8793  (needs its own Postgres and Redis)
+npm run demo --workspace=09-capstone            # then http://localhost:8794  (starts everything itself)
 ```
 
 Each project's `TESTING.md` walks through every feature — browser first, command line

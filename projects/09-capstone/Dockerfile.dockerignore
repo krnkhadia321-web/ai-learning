@@ -1,0 +1,16 @@
+# Ignore EVERYTHING, then name what may go in. The repo root holds .env with real keys and
+# personal documents. With a list of things to leave out, the next private file somebody adds
+# is included by default.
+*
+!package.json
+!package-lock.json
+!projects/*/package.json
+!projects/01-streaming-gateway/src
+!projects/03-observability/src
+!projects/04-semantic-cache/src
+!projects/05-retrieval/src
+!projects/05-retrieval/scripts
+!projects/06-evals/src
+!projects/08-durable-agent/src
+!projects/09-capstone/src
+!projects/09-capstone/public

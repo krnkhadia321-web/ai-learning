@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Staff assistant</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 15px/1.55 ui-sans-serif, system-ui, sans-serif; max-width: 1080px; margin: 28px auto; padding: 0 20px; }
+  h1 { font-size: 19px; margin: 0; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: #888; margin: 22px 0 6px; }
+  .sub { color: #888; }
+  .row { display: flex; gap: 8px; margin: 12px 0; flex-wrap: wrap; align-items: center; }
+  .grow { flex: 1; }
+  .cols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 3fr); gap: 28px; }
+  @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } }
+  input, button { font: inherit; padding: 8px 10px; border-radius: 6px; border: 1px solid #8884; background: transparent; color: inherit; }
+  #q { flex: 1; min-width: 240px; }
+  button { cursor: pointer; }
+  .primary { background: #2563eb; color: #fff; border-color: #2563eb; }
+  .link { font-size: 13px; color: #2563eb; text-decoration: underline; background: none; border: none; padding: 2px 0; display: block; text-align: left; }
+  .step { border-left: 3px solid #8884; padding: 5px 0 5px 12px; margin: 7px 0; overflow-wrap: anywhere; }
+  .k { font: 11px ui-monospace, monospace; color: #888; }
+  .model { border-left-color: #2563eb; } .tool { border-left-color: #16a34a; }
+  .stranger { border-left-color: #d97706; } .bad { border-left-color: #dc2626; }
+  .answer { border: 2px solid #7c3aed; border-radius: 8px; padding: 10px 14px; margin: 12px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .draft { border-style: dashed; border-color: #8888; color: #888; }
+  .ask { border: 2px solid #d97706; border-radius: 8px; padding: 12px 14px; margin: 12px 0; }
+  pre { font: 12.5px ui-monospace, monospace; margin: 3px 0 0; white-space: pre-wrap; max-height: 180px; overflow: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  td { padding: 4px 8px 4px 0; border-bottom: 1px solid #8883; }
+  .diary { font: 12px/1.6 ui-monospace, monospace; overflow-wrap: anywhere; }
+  .status { font: 12px ui-monospace, monospace; padding: 2px 8px; border-radius: 10px; background: #8883; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+  <div class="row"><h1>Staff assistant</h1><span class="grow"></span>
+    <span class="sub" id="who"></span><button id="logout" hidden>Log out</button></div>
+
+  <form id="login" hidden>
+    <p>Enter your access key. <span class="sub">In demo mode: demo-asha or demo-ravi (staff), demo-lena (lead).</span></p>
+    <div class="row"><input id="key" type="password" aria-label="Access key" autocomplete="current-password">
+      <button class="primary">Log in</button><span id="loginError" role="alert"></span></div>
+  </form>
+
+  <main id="desk" hidden>
+    <form class="row" id="askForm"><input id="q" aria-label="Question" maxlength="1000" placeholder="Ask about the handbook or an order">
+      <button class="primary">Ask</button></form>
+    <div id="presets"></div>
+    <div id="open"></div>
+    <div class="cols">
+      <section>
+        <div class="row"><h2>Case</h2><span class="status" id="status"></span><button id="cancel" hidden>Cancel</button></div>
+        <div id="case" aria-live="polite"></div>
+      </section>
+      <section>
+        <h2>Diary</h2><div class="diary" id="events"></div>
+        <h2>Orders</h2><table><tbody id="orders"></tbody></table>
+        <h2>Recent cases</h2><div id="runs"></div>
+        <button class="link" id="reset" hidden>Reset the demo data</button>
+      </section>
+    </div>
+  </main>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

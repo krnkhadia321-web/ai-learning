@@ -1,0 +1,106 @@
+# The whole service: npm run demo --workspace=09-capstone   (or `up`, without the demo data)
+#
+#   postgres ─┬─▶ setup (runs once, exits) ─┬─▶ app      the website, the API and the MCP door
+#   redis ────┘                             └─▶ worker   two of them, so one can die
+#
+# About 380 MB of memory when idle. Only `app` has a port, and only on this machine.
+
+name: capstone
+
+x-service: &service
+  image: ai-learning-capstone
+  pull_policy: never # it is built here, never downloaded
+  # A tiny process 1 that passes signals on. Node as process 1 ignores some of them.
+  init: true
+  environment: &environment
+    CAPSTONE_PG_URL: postgresql://capstone:${CAPSTONE_DB_PASSWORD:-capstone}@postgres:5432/capstone
+    CAPSTONE_REDIS_URL: redis://redis:6379
+    CAPSTONE_DEMO: ${CAPSTONE_DEMO:-false}
+    GROQ_API_KEY: ${GROQ_API_KEY:-}
+    GROQ_TOOL_MODEL: ${GROQ_TOOL_MODEL:-openai/gpt-oss-120b}
+    CAPSTONE_BACKUP_MODEL: ${CAPSTONE_BACKUP_MODEL:-openai/gpt-oss-20b}
+    LLM_BASE_URL: ${LLM_BASE_URL:-}
+    CACHE_THRESHOLD: ${CACHE_THRESHOLD:-0.85}
+    MIN_SIMILARITY: ${MIN_SIMILARITY:-0.25}
+    ANSWER_TOP_K: ${ANSWER_TOP_K:-5}
+    OTEL_ENABLED: ${CAPSTONE_TRACING:-false}
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+    GENAI_CAPTURE: ${GENAI_CAPTURE:-redacted}
+  # No write access to its own files, and no way to gain more rights than it started with.
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+
+services:
+  setup:
+    <<: *service
+    pull_policy: build
+    build: # the other two use the image this produces
+      context: ../..
+      dockerfile: projects/09-capstone/Dockerfile
+    command: ['node', 'src/setup.js']
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  app:
+    <<: *service
+    ports: ['127.0.0.1:${PORT_09:-8794}:8794']
+    depends_on: &ready
+      setup: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://localhost:8794/readyz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+    mem_limit: 256m
+    restart: unless-stopped
+
+  worker:
+    <<: *service
+    command: ['node', 'src/worker.js']
+    depends_on: *ready
+    deploy: { replicas: 2 }
+    # Must be longer than the 12 seconds worker.js allows itself to finish the job in hand.
+    stop_grace_period: 15s
+    mem_limit: 384m
+    restart: unless-stopped
+
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: capstone
+      POSTGRES_PASSWORD: ${CAPSTONE_DB_PASSWORD:-capstone}
+      POSTGRES_DB: capstone
+    volumes: [data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U capstone -d capstone -h 127.0.0.1']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    mem_limit: 256m
+    restart: unless-stopped
+
+  redis:
+    image: redis:alpine
+    # Never deletes keys to make room, and saves nothing to disk (project 08).
+    command: redis-server --maxmemory 64mb --maxmemory-policy noeviction --save ""
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    mem_limit: 96m
+    restart: unless-stopped
+
+  # Only with: npm run trace --workspace=09-capstone
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    profiles: [tracing]
+    ports: ['127.0.0.1:16686:16686']
+    environment: { MEMORY_MAX_TRACES: '5000' }
+    mem_limit: 256m
+
+volumes:
+  data:

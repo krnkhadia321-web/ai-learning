@@ -71,7 +71,7 @@ export function isRetryable(err) {
  *
  * @param {ReadableStream<Uint8Array>} body
  */
-async function* parseSseFrames(body) {
+export async function* parseSseFrames(body) {
   // `{ stream: true }` matters: a multi-byte UTF-8 character can be split across
   // chunks too. The decoder holds the partial bytes instead of emitting U+FFFD.
   const decoder = new TextDecoder();
