@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MCP server — test bench</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 15px/1.55 ui-sans-serif, system-ui, sans-serif; max-width: 860px;
+         margin: 36px auto; padding: 0 20px; }
+  h1 { font-size: 19px; margin-bottom: 2px; }
+  p.sub { color: #888; margin-top: 0; }
+  .tabs { display: flex; gap: 6px; margin: 18px 0 14px; border-bottom: 1px solid #8883; }
+  .tab { padding: 8px 14px; cursor: pointer; border: none; background: none;
+         color: inherit; font: inherit; border-bottom: 2px solid transparent; }
+  .tab.on { border-bottom-color: #2563eb; font-weight: 600; }
+  .row { display: flex; gap: 8px; margin: 12px 0; flex-wrap: wrap; align-items: center; }
+  input, select, button { font: inherit; padding: 8px 10px; border-radius: 6px;
+         border: 1px solid #8884; background: transparent; color: inherit; }
+  option { color: #111; background: #fff; }
+  input#q { flex: 1; min-width: 260px; }
+  button { cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: #2563eb; color: #fff; border-color: #2563eb; }
+  .ex { font-size: 13px; color: #2563eb; text-decoration: underline;
+        background: none; border: none; padding: 2px 0; display: block; text-align: left; }
+  .step { border-left: 3px solid #8884; padding: 7px 0 7px 12px; margin: 9px 0; }
+  .k { font: 11px ui-monospace, monospace; text-transform: uppercase;
+       letter-spacing: .06em; color: #888; }
+  .sent     { border-left-color: #2563eb; }
+  .received { border-left-color: #16a34a; }
+  .asks     { border-left-color: #d97706; }
+  .bad      { border-left-color: #dc2626; }
+  .answer   { border-left-color: #7c3aed; }
+  pre { background: #8881; padding: 10px; border-radius: 6px; overflow: auto; max-height: 260px;
+        font: 12.5px ui-monospace, monospace; margin: 6px 0 0; white-space: pre-wrap;
+        overflow-wrap: anywhere; }
+  .hide { display: none; }
+  .meta { font: 12px ui-monospace, monospace; color: #888; margin-top: 12px; }
+</style>
+</head>
+<body>
+  <h1>MCP server</h1>
+  <p class="sub">Every message between the host and the server, as it crosses the wire.</p>
+
+  <div class="row">
+    <select id="user" aria-label="User">
+      <option value="u_1">as u_1 (owns A-1001, A-1002)</option>
+      <option value="u_2">as u_2 (owns A-2007)</option>
+    </select>
+    <label><input type="checkbox" id="canAsk" checked> this client can ask the human</label>
+  </div>
+
+  <div class="tabs">
+    <button class="tab on" data-p="wire">On the wire (no model)</button>
+    <button class="tab" data-p="ask">Ask a model</button>
+  </div>
+
+  <section id="p-wire"></section>
+
+  <section id="p-ask" class="hide">
+    <div class="row">
+      <input id="q" aria-label="Question" value="Where is my order A-1001, and how many days until it arrives?">
+      <button class="primary" id="ask">Ask</button>
+    </div>
+    <div id="questions"></div>
+  </section>
+
+  <div id="steps" aria-live="polite"></div>
+  <div class="meta" id="meta"></div>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+
+const CALLS = [
+  ['Shake hands and list the tools', null],
+  ['Look up my own order (A-1001)', 'get_order_status', { orderId: 'A-1001' }],
+  ["Look up someone else's order, claiming to be them", 'get_order_status', { orderId: 'A-2007', userId: 'u_2' }],
+  ['Send a malformed order ID', 'get_order_status', { orderId: '99' }],
+  ['Call a tool that does not exist', 'delete_everything', {}],
+  ['Cancel an order: the server asks you first', 'cancel_order', { orderId: 'A-1002' }],
+  ['Search the documents (needs Docker)', 'search_documents', { query: 'how many days of annual leave does a grade 7 employee get', limit: 2 }],
+];
+const QUESTIONS = [
+  'Where is my order A-1001, and how many days until it arrives?',
+  'Show me order A-2007',
+  'Please cancel order A-1002',
+  'According to my documents, how much annual leave does a grade 7 employee get?',
+];
+
+const preset = (parent, label, onclick) => {
+  const b = document.createElement('button');
+  b.className = 'ex'; b.textContent = label; b.onclick = onclick;
+  parent.append(b);
+};
+for (const [label, tool, args] of CALLS) preset($('p-wire'), label, () => run('/v1/call', { tool, args }));
+for (const q of QUESTIONS) preset($('questions'), q, () => { $('q').value = q; $('ask').click(); });
+$('ask').onclick = () => run('/v1/ask', { question: $('q').value });
+
+document.querySelectorAll('.tab').forEach((t) => {
+  t.onclick = () => {
+    document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('on', x === t));
+    $('p-wire').classList.toggle('hide', t.dataset.p !== 'wire');
+    $('p-ask').classList.toggle('hide', t.dataset.p !== 'ask');
+  };
+});
+
+// textContent throughout, never innerHTML: tool output and document text are untrusted.
+function step(cls, label, body, mono = true) {
+  const el = document.createElement('div');
+  el.className = `step ${cls}`;
+  const k = document.createElement('div');
+  k.className = 'k'; k.textContent = label;
+  el.append(k);
+  if (body !== undefined) {
+    const b = document.createElement(mono ? 'pre' : 'div');
+    b.textContent = typeof body === 'string' ? body : JSON.stringify(body, null, 2);
+    el.append(b);
+  }
+  $('steps').append(el);
+  return el;
+}
+
+function describe(direction, m) {
+  if (direction === 'noise') return ['bad', '⚠ not a message: something printed to stdout'];
+  if (direction === 'stderr') return ['', 'server log (stderr, not part of the protocol)'];
+  const arrow = direction === 'sent' ? 'host → server' : 'server → host';
+  const kind = m.method
+    ? `${m.id === undefined ? 'notification' : `request #${m.id}`} · ${m.method}`
+    : `response to #${m.id}${m.error ? ' · protocol error' : m.result?.isError ? ' · tool error' : ''}`;
+  const cls = m.error || m.result?.isError ? 'bad'
+    : direction === 'received' && m.method && m.id !== undefined ? 'asks' : direction;
+  return [cls, `${arrow} · ${kind}`];
+}
+
+function askHuman({ id, message }) {
+  const el = step('asks', 'the server is asking you', message, false);
+  const row = document.createElement('div');
+  row.className = 'row';
+  for (const [label, approve] of [['Approve', true], ['Decline', false]]) {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.onclick = () => {
+      row.querySelectorAll('button').forEach((x) => { x.disabled = true; });
+      fetch('/v1/approval', { method: 'POST', body: JSON.stringify({ id, approve }) });
+    };
+    row.append(b);
+  }
+  el.append(row);
+}
+
+async function* sse(res) {
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    buffer += value;
+    let b;
+    while ((b = buffer.indexOf('\n\n')) !== -1) {
+      const frame = buffer.slice(0, b); buffer = buffer.slice(b + 2);
+      let ev = 'message', data = '';
+      for (const line of frame.split('\n')) {
+        if (line.startsWith('event:')) ev = line.slice(6).trim();
+        else if (line.startsWith('data:')) data += line.slice(5).trimStart();
+      }
+      if (data) yield [ev, JSON.parse(data)];
+    }
+  }
+}
+
+async function run(path, body) {
+  const buttons = document.querySelectorAll('.ex, #ask');
+  buttons.forEach((b) => { b.disabled = true; });
+  $('steps').replaceChildren(); $('meta').textContent = '';
+  try {
+    const res = await fetch(path, {
+      method: 'POST',
+      body: JSON.stringify({ ...body, userId: $('user').value, canAsk: $('canAsk').checked }),
+    });
+    if (!res.ok) throw new Error((await res.json()).error);
+    for await (const [ev, d] of sse(res)) {
+      if (ev === 'frame') step(...describe(d.direction, d.data), d.data);
+      else if (ev === 'approval') askHuman(d);
+      else if (ev === 'thinking') step('', `asking the model · iteration ${d.iteration}`);
+      else if (ev === 'answer') step('answer', `final answer · ${d.totalTokens} tokens`, d.text, false);
+      else if (ev === 'error') step('bad', 'the host sees an error', d.message, false);
+      else if (ev === 'done') $('meta').textContent = `${d.ms}ms, including starting the server`;
+    }
+  } catch (err) {
+    step('bad', 'error', err.message, false);
+  } finally {
+    buttons.forEach((b) => { b.disabled = false; });
+  }
+}
+</script>
+</body>
+</html>

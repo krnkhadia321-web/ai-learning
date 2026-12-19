@@ -16,7 +16,7 @@ to build the loop yourself, because the mechanism is the lesson.
 | 04  | [`semantic-cache`](projects/04-semantic-cache)       | Redis vector cache, spend-based rate limiting, model routing              | ✅ built |
 | 05  | [`retrieval`](projects/05-retrieval)                 | RAG over your own PDFs — chunking, hybrid search, grounded answers        | ✅ built |
 | 06  | [`evals`](projects/06-evals)                         | Golden datasets, LLM-as-judge, threshold sweep, CI quality gate           | ✅ built |
-| 07  | `mcp-server`                                         | Model Context Protocol server, real tools, wired into a client            | planned |
+| 07  | [`mcp-server`](projects/07-mcp-server)               | Model Context Protocol server, hand-written client, server-side approval  | ✅ built |
 | 08  | `durable-agent`                                      | BullMQ durability, checkpointing, human-in-the-loop, prompt injection     | planned |
 | 09  | `capstone`                                           | Assemble 01–08 into one deployable service                                | planned |
 
@@ -101,6 +101,20 @@ whose exit code blocks a merge.
 > it where the gate cannot. That's the layered-defence argument from projects 04 and 05,
 > finally measured instead of asserted.
 
+**07 — MCP server.** Project 02's order tools and project 05's document search behind the
+Model Context Protocol, so any MCP host can use them, plus a client written by hand and a
+page that shows every message on the wire. The agent loop contains no tool code at all: it
+discovers the tools at runtime.
+
+> **The caller is now a program you've never seen, so every check moves into the server.**
+> Passing `userId: "u_2"` as an argument to read someone else's order gets *"No such
+> order"*, because identity is set when the server is launched and is never an argument.
+>
+> The case that justifies it: in a non-interactive Claude Code session, with
+> `cancel_order` **already pre-approved on the command line**, the order was still not
+> cancelled. The server asked for a human, nobody was there to say yes, and anything other
+> than a yes is a no.
+
 ## Per-project files
 
 Every project folder carries its own learning material:
@@ -131,6 +145,7 @@ npm run dev --workspace=02-tool-calling         # then http://localhost:8788
 npm run dev --workspace=03-observability        # then http://localhost:8789
 npm run dev --workspace=04-semantic-cache       # then http://localhost:8790  (needs Redis)
 npm run dev --workspace=05-retrieval            # then http://localhost:8791  (needs Postgres)
+npm run dev --workspace=07-mcp-server           # then http://localhost:8792  (Postgres only for document search)
 ```
 
 Each project's `TESTING.md` walks through every feature — browser first, command line
