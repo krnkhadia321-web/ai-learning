@@ -19,12 +19,37 @@
 
 name: evals
 
+# ⭐ MANUAL ONLY — deliberately, and the reasoning matters more than the setting.
+#
+# This ran on every push to main. It failed on every push to main, four times, because
+# GROQ_API_KEY was never set as a repository secret. The log said exactly that and nobody
+# read it:
+#
+#     GROQ_API_KEY:
+#     ##[error]Process completed with exit code 2.
+#
+# ⚠️ A gate that is red for a reason unrelated to quality is WORSE THAN NO GATE. It
+# teaches you that red means nothing, and then it cannot tell you anything on the day it
+# turns red for a real reason. This is the same failure as the false-failure problem the
+# Unicode normaliser exists to prevent, and the same failure as a flaky case in a gate:
+# a signal you have learned to ignore is not a signal.
+#
+# There is a second reason not to put it back on push. The free Groq tier is rate-limited
+# per key, which is why src/limiter.js exists at all. Running 18 cases plus a judge on
+# every push would spend that quota on commits that changed a README.
+#
+# To run it: Actions tab -> evals -> "Run workflow". Or: gh workflow run evals
+# It needs a GROQ_API_KEY repository secret first, or it will fail the same way.
+# Settings -> Secrets and variables -> Actions -> New repository secret.
+#
+# To put it back on push, restore:
+#   on:
+#     push:
+#       branches: [main]
+#     pull_request:
+#       branches: [main]
+#     workflow_dispatch:
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
-  # Manual runs, for when you want to check a threshold change without pushing.
   workflow_dispatch:
 
 jobs:
