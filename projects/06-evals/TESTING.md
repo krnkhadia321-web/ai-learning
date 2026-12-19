@@ -781,6 +781,16 @@ forgotten.
 
 ## B4. Validating the judge
 
+> **In plain English:** the judge is an LLM grading your LLM. Every other test in this
+> file points at the system. **This one points at the measuring instrument.** You label a
+> handful of cases by hand, then check how often the judge agrees with you.
+>
+> Below ~0.8 the judge is worse than nothing: you are paying per token for a signal barely
+> better than a coin flip, and you will act on it anyway because it arrives wrapped in
+> confident-sounding reasoning. The `mustContain` string checks are free, instant, and
+> cannot be wrong about whether the text "4500" is present. Under 0.8, the cheap check is
+> the better check.
+
 ```bash
 cd projects/06-evals
 node -e "
@@ -791,11 +801,48 @@ import('./src/judge.js').then(({ judgeAgreement }) => {
 });"
 ```
 
-**Expect** `agreement: 0.8` and the one disagreement listed.
+**Expect** `agreement: 0.8`, `scored: 5`, `unscored: []`, and `c` as the single
+disagreement — where you said the answer was wrong and the judge said it was right.
 
-**The question nobody asks about LLM judges is how you know the judge is any good.** You
-label a sample by hand and measure agreement. Below ~0.8 you're adding expensive noise
-and the string checks alone would serve you better.
+### The question nobody asks about LLM judges is how you know the judge is any good
+
+You label a sample by hand and measure agreement. That is the whole method. It is also
+the only part of this suite that can tell you the grader itself has drifted.
+
+### "The judge returned nothing" is not "the judge was wrong"
+
+`judgeAgreement` used to skip unscored cases from the numerator while leaving them in the
+denominator. Since `judgeGroundedness` returns `correct: null` whenever its own output
+fails to parse — a handled, expected outcome, not an edge case — this was reachable in
+normal operation.
+
+Measured, before the fix:
+
+| situation | reported | the problem |
+|---|---|---|
+| scored 3 of 5, **agreed on all 3** | `agreement: 0.6`, `disagreements: []` | 40% disagreement with nothing to show for it — arithmetically impossible if the number meant what it claimed |
+| **scored nothing at all** | `agreement: 0`, note: *"fix the prompt or the model"* | the judge never ran. You would spend an afternoon rewriting a prompt that was fine |
+
+Accuracy and completeness are different problems with different fixes, and they were
+being added together. Now reported separately:
+
+```
+sampleSize 5 | scored 3 | unscored [d,e]
+agreement:     1
+note: Agreement 1.00 across the 3 cases it scored — acceptable. It failed to score
+      2 of 5 cases (d, e), so the sample is smaller than it looks — fix that
+      before quoting the number.
+```
+
+And when nothing was scored, `agreement` is **`null`, not `0`**. Zero is a measurement
+("it agreed with you on none of them"); null is the absence of one ("there was nothing to
+agree about"). Reporting the first when you mean the second is what sent you to the wrong
+file.
+
+> **This is the ungated-coverage bug with the sign flipped.** That one was a check that
+> could not run reporting a green tick. This one was a check that could not run reporting
+> a *red* tick and blaming the wrong component. Both come from the same root: treating
+> "no result" as though it were a result.
 
 ---
 

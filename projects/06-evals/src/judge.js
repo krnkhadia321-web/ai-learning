@@ -195,24 +195,80 @@ export function judgeAgreement(humanLabels, judgeResults) {
 
   let agree = 0;
   const disagreements = [];
+  const unscored = [];
 
   for (const id of ids) {
     const human = humanLabels[id];
     const judged = judgeResults[id];
-    if (judged === undefined || judged === null) continue;
+
+    // ⭐ "The judge returned nothing" is NOT "the judge was wrong".
+    //
+    // judgeGroundedness returns `correct: null` whenever its own output fails to parse
+    // (see the catch above) — a handled, expected outcome, not an edge case. This used
+    // to `continue` past those, which kept them out of the numerator while leaving them
+    // in the denominator: `agree / ids.length`.
+    //
+    // So a judge that scored 3 of 5 and agreed on all 3 reported:
+    //
+    //     agreement: 0.6,  disagreements: []
+    //
+    // which is arithmetically impossible if that number means what it claims — 40%
+    // disagreement with nothing to show for it. Worse, a judge that scored NOTHING
+    // reported `agreement: 0` alongside a note advising you to fix the judge's prompt,
+    // when the truth was that the judge never ran at all. Accuracy and completeness are
+    // different problems with different fixes, and they were being added together.
+    //
+    // Same bug class as the coverage metric that was computed but never enforced, with
+    // the sign flipped: a check that could not run reporting a RED tick, and blaming the
+    // wrong component. Both come from treating "no result" as though it were a result.
+    if (judged === undefined || judged === null) {
+      unscored.push(id);
+      continue;
+    }
+
     if (human === judged) agree++;
     else disagreements.push({ id, human, judge: judged });
   }
 
-  return {
-    sampleSize: ids.length,
-    agreement: agree / ids.length,
-    disagreements,
-    note:
-      agree / ids.length < 0.8
-        ? 'Agreement below 0.8 — the judge is not reliable enough to act on. Fix the prompt or the model before trusting its scores.'
-        : 'Agreement acceptable.',
-  };
+  const scored = ids.length - unscored.length;
+
+  // `null`, not 0. Zero is a measurement — "it agreed with you on none of them". null is
+  // the absence of one — "there was nothing to agree about". Reporting the first when
+  // you mean the second is what sent you off to rewrite a prompt that was fine.
+  const agreement = scored === 0 ? null : agree / scored;
+
+  return { sampleSize: ids.length, scored, unscored, agreement, disagreements, note: describeAgreement({ total: ids.length, scored, unscored, agreement }) };
+}
+
+/**
+ * The note has to separate three situations that the single number cannot:
+ *   1. the judge ran and disagrees with you       → fix the judge
+ *   2. the judge agrees but did not finish        → fix the parsing, then re-measure
+ *   3. the judge never ran                        → fix the model or the key
+ */
+function describeAgreement({ total, scored, unscored, agreement }) {
+  const plural = (n) => `${n} case${n === 1 ? '' : 's'}`;
+
+  if (scored === 0) {
+    return (
+      `The judge scored none of the ${plural(total)} you labelled. This is NOT a ` +
+      `judge-quality result — it never produced a verdict, so there is no agreement to ` +
+      `report. Check the model, the API key, and whether its output is parsing ` +
+      `(judgeGroundedness returns correct: null on a parse failure).`
+    );
+  }
+
+  const incomplete = unscored.length
+    ? ` It failed to score ${unscored.length} of ${plural(total)} (${unscored.join(', ')}), ` +
+      `so the sample is smaller than it looks — fix that before quoting the number.`
+    : '';
+
+  return agreement < 0.8
+    ? `Agreement ${agreement.toFixed(2)} across the ${plural(scored)} it scored, below the ` +
+      `0.8 threshold — the judge is not reliable enough to act on. Fix the prompt or the ` +
+      `model before trusting its scores.${incomplete}`
+    : `Agreement ${agreement.toFixed(2)} across the ${plural(scored)} it scored — ` +
+      `acceptable.${incomplete}`;
 }
 
 export const judgeConfig = { JUDGE_MODEL };
